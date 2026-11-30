@@ -169,9 +169,19 @@ type Presencer interface {
 
 Presencer is a device that reports its Presence.
 
+#### type Resetter
+
+```go
+type Resetter interface {
+	Reset(ctx context.Context) error
+}
+```
+
+Resetter is a device that can be reset at its transport, as unplugging it and plugging it back in would (spec 048).
+
 ### Functions
 
-- `func Capabilities(d Device) []string`: Capabilities names the capability interfaces a device satisfies, in a fixed order: "battery", "cooling", "screen", "lighting", "onboard".
+- `func Capabilities(d Device) []string`: Capabilities names the capability interfaces a device satisfies, in a fixed order: "battery", "cooling", "screen", "lighting", "onboard", "reset".
 - `func IsPermission(err error) bool`: IsPermission reports a refusal to open anywhere in err's chain: EACCES or EPERM on Linux, ERROR_ACCESS_DENIED on Windows (which matches fs.ErrPermission and neither errno, #39).
 
 ## all
@@ -1700,3 +1710,7 @@ Interface is a claimed interface on a USB device.
 - `func Open(path string, iface int) (*Interface, error)`: Open claims an interface on a USB device node.
 - `func (u *Interface) Bulk(ctx context.Context, endpoint byte, data []byte) error`: Bulk writes data to an OUT endpoint, in chunks.
 - `func (u *Interface) Close() error`: Close releases the interface and closes the device node.
+
+### Functions
+
+- `func Reset(ctx context.Context, path string) error`: Reset resets the USB device at path, as unplugging it and plugging it back in would, without cutting its power.

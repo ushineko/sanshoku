@@ -1,7 +1,7 @@
 /*
 sanshoku-bench is the hardware testbench: the module's integration test and
 its correctness oracle. scan, read, verify, host and onboard without --yes are
-read-only; screen --yes, light --yes and onboard --yes are the writes; support
+read-only; screen --yes, light --yes, onboard --yes and reset --yes are the writes; support
 prints the support table. Spec 001 R7.
 
 Output never carries a Bluetooth address or a serial number: a device prints
@@ -40,6 +40,8 @@ const usage = `usage: sanshoku-bench <verb> [flags]
                        and --restore FILE, with --yes, write its flash, saving first
   host                 read the graphics card and, through LibreHardwareMonitor, the CPU temperature (Windows)
                        --lhm URL  --repeat N  --interval D
+  reset --yes          reset every device that can be reset, and time its return
+                       --driver NAME
 
 On Windows, SANSHOKU_PAWNIO_MODULES names the directory PawnIO's module blobs
 are read from (SmbusPIIX4.bin, LpcIO.bin); the default is the bench's own.
@@ -78,6 +80,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return onboard(ctx, rest, out, errOut)
 	case "host":
 		return host(ctx, rest, out, errOut)
+	case "reset":
+		return reset(ctx, rest, out, errOut)
 	case "help", "-h", "--help":
 		write(out, usage)
 		return 0

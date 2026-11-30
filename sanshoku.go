@@ -96,13 +96,26 @@ type Candidate struct {
 Device is an open handle on one device.
 
 What else it can do is asked with a type assertion against a capability:
-battery.Source, cooling.Source, screen.Panel, lighting.Canvas, lighting.Onboard. There is no capability enum.
+battery.Source, cooling.Source, screen.Panel, lighting.Canvas, lighting.Onboard, Resetter. There is no capability enum.
 A Device is safe for concurrent use from one process; two Opens of the same
 candidate are two handles and the caller keeps them apart.
 */
 type Device interface {
 	Identity() Identity
 	Close() error
+}
+
+/*
+Resetter is a device that can be reset at its transport, as unplugging it and
+plugging it back in would (spec 048).
+
+Reset closes the handle first. Afterwards every call on it wraps ErrGone, and
+Scan finds the device again once it has come back; waiting for that is the
+caller's, as for an unplug. A device whose transport cannot be reset from
+here does not implement it, so the type assertion fails rather than the call.
+*/
+type Resetter interface {
+	Reset(ctx context.Context) error
 }
 
 // Driver knows one vendor's protocol on one transport and finds the devices
@@ -211,7 +224,7 @@ func IsPermission(err error) bool {
 }
 
 // Capabilities names the capability interfaces a device satisfies, in a fixed
-// order: "battery", "cooling", "screen", "lighting", "onboard". For the testbench and a consumer's
+// order: "battery", "cooling", "screen", "lighting", "onboard", "reset". For the testbench and a consumer's
 // diagnostics; a program that wants to use a capability asserts it.
 func Capabilities(d Device) []string {
 	var names []string
@@ -229,6 +242,9 @@ func Capabilities(d Device) []string {
 	}
 	if _, ok := d.(lighting.Onboard); ok {
 		names = append(names, "onboard")
+	}
+	if _, ok := d.(Resetter); ok {
+		names = append(names, "reset")
 	}
 	return names
 }

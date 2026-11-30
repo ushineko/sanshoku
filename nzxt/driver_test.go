@@ -134,8 +134,8 @@ func TestASilentNodeIsClosedAndAbsent(t *testing.T) {
 	assert.True(t, f.closed, "a node that did not answer was left open")
 }
 
-// A device satisfies screen.Panel only when its model has a panel and its USB
-// node was found; either way it satisfies cooling.Source.
+// A device satisfies screen.Panel and sanshoku.Resetter only when its model has
+// a panel and its USB node was found; either way it satisfies cooling.Source.
 func TestThePanelIsOfferedOnlyWhereItCanBeReached(t *testing.T) {
 	for name, c := range map[string]struct {
 		usb   string
@@ -152,8 +152,10 @@ func TestThePanelIsOfferedOnlyWhereItCanBeReached(t *testing.T) {
 			require.NoError(t, err)
 			_, isSource := dev.(cooling.Source)
 			_, isPanel := dev.(screen.Panel)
+			_, isResetter := dev.(sanshoku.Resetter)
 			assert.True(t, isSource)
 			assert.Equal(t, c.panel, isPanel)
+			assert.Equal(t, c.panel, isResetter, "a reset needs the USB node (spec 048)")
 			assert.Equal(t, n.Path, dev.Identity().Path)
 		})
 	}
