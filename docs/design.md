@@ -41,7 +41,7 @@ reason in a comment at that point.
 - **Device**: an open handle. It has an identity, a `Close`, and whatever
   capabilities it implements.
 - **Capability**: a small interface a device may satisfy: `battery.Source`,
-  `cooling.Source`, `screen.Panel`, `lighting.Canvas`. A consumer asks for a capability with a
+  `cooling.Source`, `screen.Panel`, `lighting.Canvas`, `sanshoku.Resetter`. A consumer asks for a capability with a
   type assertion. There is no capability enum.
 - **Identity**: vendor, product, bus, kernel name, physical path and the
   node path. It is what a program shows the user and what the testbench keys
@@ -160,6 +160,15 @@ A device whose effect writes go to storage that wears, the F75's flash, is
 `lighting.Storing` (spec 034), and a consumer writes it only when a person
 asks. Any other onboard device holds its effect in memory, and a consumer may
 write it again to put back what it recorded.
+
+A device that can be reset at its transport is `sanshoku.Resetter` (spec 048).
+`Reset` closes the handle, then resets the USB device as an unplug would,
+without cutting its power. Every call afterwards is `ErrGone`, and the consumer
+finds the device again by scanning, as after an unplug. The Kraken is the
+first: its panel can stop drawing while it accepts every frame, and only a
+reset brings it back. A reset is for a person to ask for. Firmware state that
+another program set, such as the Kraken's pump and fan curves, may not
+survive it.
 
 OpenRGB is not a dependency. A machine that also runs it has a second writer
 on the same nodes, and two streams alternate frames: a consumer stops it, or

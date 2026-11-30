@@ -112,9 +112,9 @@ Every lit device since has followed it.
 
 | Package | Purpose |
 |---|---|
-| [`sanshoku`](https://pkg.go.dev/github.com/ushineko/sanshoku) | The vocabulary: `Identity`, `Candidate`, `Device`, `Driver`, `Fallback`, `Scan`, the sentinel errors, `Capabilities`. |
+| [`sanshoku`](https://pkg.go.dev/github.com/ushineko/sanshoku) | The vocabulary: `Identity`, `Candidate`, `Device`, `Driver`, `Fallback`, `Scan`, the sentinel errors, `Capabilities`, and the `Resetter` capability. |
 | [`hidraw`](https://pkg.go.dev/github.com/ushineko/sanshoku/hidraw) | HID interfaces: sysfs enumeration on Linux, the HID class driver on Windows; report-descriptor walking, report exchange with deadlines, feature reports. |
-| [`usbfs`](https://pkg.go.dev/github.com/ushineko/sanshoku/usbfs) | Claim an interface and write a bulk endpoint through raw usbdevfs ioctls. |
+| [`usbfs`](https://pkg.go.dev/github.com/ushineko/sanshoku/usbfs) | Claim an interface, write a bulk endpoint, and reset a device, through raw usbdevfs ioctls. |
 | [`hwmon`](https://pkg.go.dev/github.com/ushineko/sanshoku/hwmon) | Temperatures by chip and label; the CPU and GPU sensor tables. |
 | [`gpu`](https://pkg.go.dev/github.com/ushineko/sanshoku/gpu) | A graphics card's name, temperature and load on Windows, from D3DKMT and the GPU Engine counters. |
 | [`lhm`](https://pkg.go.dev/github.com/ushineko/sanshoku/lhm) | The processor's temperature on Windows, from LibreHardwareMonitor's sensor tree over loopback. |
@@ -235,6 +235,10 @@ sent, acknowledged and timed out with the acknowledgement latency.
 `--only IDS` narrow the run, and `light --keys` lists the keys a frame may
 address.
 
+`sanshoku-bench reset --yes` resets every device that is a `Resetter`, then
+scans until it is found again and prints how long that took. Every program
+using the device sees it go. `--driver NAME` resets one driver's devices.
+
 `sanshoku-bench host` reads the machine itself on Windows: the graphics card
 through the `gpu` package, and the processor's temperature through `lhm`.
 It is read-only. `--lhm URL` names LibreHardwareMonitor's address, and
@@ -312,6 +316,17 @@ MIT. See [LICENSE](LICENSE). The protocols were learned from other people's
 open-source work first; [docs/credits.md](docs/credits.md) says whose.
 
 ## Changelog
+
+### Unreleased
+
+- **Added:** `sanshoku.Resetter`, a device that can be reset at its
+  transport, and `usbfs.Reset`. The Kraken Elite is the first: a reset brings
+  back a panel that takes frames and draws none of them. `sanshoku-bench
+  reset --yes` resets and times the return (spec 048, #124).
+- **Fix:** usbfs writes in 64 KiB transfers, not 1 MiB. Each transfer is one
+  contiguous kernel allocation, and on a machine swapping hard a 350 KB
+  dashboard frame failed with `ENOMEM` for hours. Frame times are unchanged
+  (spec 048, #124).
 
 ### 0.6.2 (2026-11-21)
 

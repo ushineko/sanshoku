@@ -25,6 +25,7 @@ const (
 	claimInterface   = 0x8004550F // _IOR('U', 15, unsigned int)
 	releaseInterface = 0x80045510 // _IOR('U', 16, unsigned int)
 	bulkTransfer     = 0xC0185502 // _IOWR('U', 2, struct usbdevfs_bulktransfer)
+	resetDevice      = 0x00005514 // _IO('U', 20)
 )
 
 /*
@@ -40,8 +41,14 @@ boundary is never inside a packet.
 
 Found by hotaru: four of its nine animations are between 9 and 20 MB, and every
 one of them failed on a cap that only ever saw a 22 KB dashboard frame.
+
+64 KiB and not 1 MiB (spec 048). The buffer is contiguous, so its size is an
+allocation order: a 350 KB dashboard frame under a 1 MiB chunk was an order-7
+request, and on a machine swapping hard to zram it failed with ENOMEM 6,190
+times in seven hours while 60 GB stood free. 64 KiB is order 4, which a busy
+machine almost always has.
 */
-const chunk = 1 << 20
+const chunk = 64 << 10
 
 // defaultTimeout bounds a transfer whose context has no deadline.
 const defaultTimeout = 5 * time.Second
@@ -97,16 +104,20 @@ received part of an image and will draw whatever was already in that memory
 for the rest, which looks like a corrupted panel and reports as a success.
 */
 func (u *Interface) Bulk(ctx context.Context, endpoint byte, data []byte) error {
-	for {
-		n := min(len(data), chunk)
-		if err := u.transfer(ctx, endpoint, data[:n]); err != nil {
+	return pieces(data, chunk, func(p []byte) error { return u.transfer(ctx, endpoint, p) })
+}
+
+// pieces hands data to send in order, at most size bytes at a time, and stops
+// at the first error.
+func pieces(data []byte, size int, send func([]byte) error) error {
+	for len(data) > 0 {
+		n := min(len(data), size)
+		if err := send(data[:n]); err != nil {
 			return err
 		}
 		data = data[n:]
-		if len(data) == 0 {
-			return nil
-		}
 	}
+	return nil
 }
 
 // transfer is one bulk write, which the kernel does in one allocation,
@@ -160,6 +171,34 @@ func timeout(ctx context.Context) (uint32, error) {
 		return math.MaxUint32, nil
 	}
 	return uint32(ms), nil
+}
+
+/*
+Reset resets the USB device at path, as unplugging it and plugging it back in
+would, without cutting its power.
+
+Every interface is unbound and bound again, so every handle on the device,
+this program's and any other's, sees it go. The node needs write access only:
+the udev rules that let a program claim an interface are enough.
+
+Measured on a Kraken Elite V2 whose panel took frames and drew none of them
+(spec 048): a reset brought it back, where closing and reopening did not.
+*/
+func Reset(ctx context.Context, path string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("resetting %s: %w", path, err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", path, err)
+	}
+	u := &Interface{f: f, name: path}
+	err = u.ioctl(resetDevice, nil)
+	_ = f.Close()
+	if err != nil {
+		return fmt.Errorf("resetting %s: %w", path, err)
+	}
+	return nil
 }
 
 // Close releases the interface and closes the device node.

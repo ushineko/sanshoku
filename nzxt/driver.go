@@ -256,7 +256,7 @@ func candidate(n hidraw.Node, o Driver, dial func(string) (node, error), claim f
 			if model.Screen == (Size{}) || n.USBPath == "" {
 				return d, nil
 			}
-			d.usbPath, d.claim = n.USBPath, claim
+			d.usbPath, d.claim, d.reset = n.USBPath, claim, usbfs.Reset
 			if model.Frames {
 				return &framePanel{&panelDevice{d}}, nil
 			}
@@ -298,6 +298,10 @@ type device struct {
 	usbPath string
 	claim   func(string) (bulk, error)
 	usb     bulk
+
+	// reset resets the USB device at usbPath (spec 048): usbfs.Reset, or a
+	// test's stand-in.
+	reset func(context.Context, string) error
 
 	/*
 		showing is the slot the panel is displaying, or -1 for the firmware's
