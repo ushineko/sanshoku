@@ -255,15 +255,25 @@ its measured defence:
   recognisable as not ours.
 - The Kraken drains queued broadcasts before every ask and retries an
   exchange three times because a reply can be stolen.
-- Razer treats "busy" as silence, not failure.
+- Razer treats "busy" as silence, not failure. It holds the lock Razer
+  programs share around each exchange, and reads a reply as its own only when
+  the transaction ID, class, command and size are the request's (spec 049).
 
 Two consumers of this module will open the same node once hayami adopts the
 Kraken driver while hotaru's service holds it. hidraw delivers every input
 report to every open descriptor, so the risk is interleaved commands and
 queue overflow, not a lost reply; the drain and the retry are the defence,
 and spec 005's bench runs with hotaru's service up to measure it
-([contention.md](contention.md) has the result). A driver does not lock a
-device against other processes.
+([contention.md](contention.md) has the result).
+
+A driver does not invent a lock against other processes. It takes a lock
+other programs already share, under the name they use: the SMBus and Super
+I/O mutexes (`pawnio.Lock`, spec 044), and OpenRGB's Razer mutex,
+`Global\RazerLinkReadWriteGuardMutex` (spec 049). Its only lock of its own is
+for a device that keeps one reply where no convention exists, so that retrying
+cannot help: on Linux a Razer node is locked with `flock`, which only
+programs built on this module take. Every wait is bounded, and a lock that
+cannot be had is gone on without.
 
 ## Errors
 

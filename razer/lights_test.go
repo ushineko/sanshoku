@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -242,6 +243,77 @@ func TestReleaseAndClose(t *testing.T) {
 	require.Error(t, d.Frame(ctx, []lighting.Pixel{{ID: 9, R: 1}}))
 	require.NoError(t, d.Close())
 	require.ErrorIs(t, d.Frame(ctx, []lighting.Pixel{{ID: 0, R: 2}}), os.ErrClosed)
+}
+
+/*
+Each report of a frame holds the lock Razer programs share, from the report
+to its answer, and lets go before the next (spec 049 R1): a frame of one row
+and the custom mode takes it twice, with the frame's short wait.
+*/
+func TestEachReportOfAFrameHoldsTheLock(t *testing.T) {
+	f := &lightFake{}
+	withNodes(t, map[string]*lightFake{dockNode.Path: f}, dockNode)
+	found, err := Lights{}.Find(context.Background())
+	require.NoError(t, err)
+	d := openFound(t, found[0])
+	var events []string
+	g := &lockLog{events: &events}
+	d.guard = g
+
+	n := len(f.sent)
+	require.NoError(t, d.Frame(context.Background(), []lighting.Pixel{{ID: 0, R: 0x11}}))
+	assert.Len(t, f.sent, n+2)
+	assert.Equal(t, []string{"take", "release", "take", "release"}, events)
+	assert.Equal(t, []time.Duration{frameWait, frameWait}, g.waits)
+}
+
+/*
+A frame whose lock another program holds is skipped with hidraw.ErrSilent,
+which a consumer drawing frames carries on through, and nothing is written.
+The next frame, the lock free again, sends it all (spec 049 R3).
+*/
+func TestAFrameWhoseLockIsHeldIsSkippedAndSentNextTime(t *testing.T) {
+	f := &lightFake{}
+	withNodes(t, map[string]*lightFake{dockNode.Path: f}, dockNode)
+	found, err := Lights{}.Find(context.Background())
+	require.NoError(t, err)
+	d := openFound(t, found[0])
+	var events []string
+	g := &lockLog{events: &events, refuse: true}
+	d.guard = g
+	ctx := context.Background()
+
+	n := len(f.sent)
+	err = d.Frame(ctx, []lighting.Pixel{{ID: 0, R: 0x11}})
+	require.ErrorIs(t, err, hidraw.ErrSilent)
+	assert.Len(t, f.sent, n, "a report was written without the lock")
+
+	g.refuse = false
+	require.NoError(t, d.Frame(ctx, []lighting.Pixel{{ID: 0, R: 0x11}}))
+	assert.Equal(t, []string{"ff 0f/03 20", "ff 0f/02 0c"}, f.reports(n), "the skipped frame was not sent again")
+}
+
+/*
+The pairing question holds the lock from the getter to its answer, with a
+command's wait, and a lock held elsewhere is silence with nothing sent (spec
+049 R1, R3).
+*/
+func TestTheReceiversQuestionHoldsTheLock(t *testing.T) {
+	f := &lightFake{paired: []uint16{0x00AB}}
+	var events []string
+	g := &lockLog{events: &events}
+	r := &lightDevice{fd: f, transaction: 0xFF, guard: g}
+
+	_, err := r.query(context.Background(), classGeneral, commandPaired, argsMax)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"take", "release"}, events)
+	assert.Equal(t, []time.Duration{commandWait}, g.waits)
+
+	g.refuse = true
+	n := len(f.sent)
+	_, err = r.query(context.Background(), classGeneral, commandPaired, argsMax)
+	require.ErrorIs(t, err, errSilent)
+	assert.Len(t, f.sent, n, "the question was sent without the lock")
 }
 
 // Every device in lit is one the driver can draw.
