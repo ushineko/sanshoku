@@ -691,6 +691,7 @@ Package hidraw finds HID interfaces, parses report descriptors, and exchanges re
 ### Variables
 
 - `var DevRoot = "/dev"`: DevRoot is where the nodes themselves live, and the usbfs tree under it, for the same reason.
+- `var ErrLocked = errors.New("another program holds the node")`: ErrLocked is a node another handle held locked for the whole wait (Lock).
 - `var ErrSilent = errors.New("no reply")`: ErrSilent is an exchange that ran out of time with no matching reply.
 - `var SysRoot = "/sys/class/hidraw"`: SysRoot is where the kernel lists hidraw nodes.
 
@@ -710,6 +711,7 @@ Handle is an open hidraw node.
 - `func (h *Handle) Close() error`: Close closes the node.
 - `func (h *Handle) Drain(depth int)`: Drain discards up to depth reports that arrived before the question was asked.
 - `func (h *Handle) GetFeature(ctx context.Context, report []byte) error`: GetFeature reads a feature report into report, whose first byte is the report ID to ask for.
+- `func (h *Handle) Lock(ctx context.Context, wait time.Duration) (func(), error)`: Lock takes an exclusive advisory lock (flock) on the node, waiting at most wait or until ctx ends, and returns the function that releases it.
 - `func (h *Handle) Read(ctx context.Context, buf []byte) (int, error)`: Read reads one input report into buf.
 - `func (h *Handle) SetFeature(ctx context.Context, report []byte) error`: SetFeature sends a feature report, report ID first.
 - `func (h *Handle) Write(report []byte) error`: Write sends one output report, report ID first where the device numbers its reports.
@@ -1472,6 +1474,10 @@ Driver reads a HID device's battery from the kernel's power_supply node for it.
 `import "github.com/ushineko/sanshoku/razer"`
 
 Package razer is the driver for Razer battery readings through feature reports, including a mouse behind a dock.
+
+### Variables
+
+- `var ErrContended = errors.New("another program is talking to the Razer device")`: ErrContended is a device whose every reply, on every try of one question, was to another program's request (spec 049 R6).
 
 ### Types
 

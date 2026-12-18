@@ -113,6 +113,33 @@ Switch off OpenRGB's detector for the cooler: in `OpenRGB.json`, under
 restart its server. OpenRGB then keeps no handle that writes lighting to the
 cooler. Reading status from the same node stays safe, as above.
 
+## A Razer battery and a lighting stream (spec 049)
+
+A Razer device keeps one reply. hotaru drawing Breathing at 17.5 frames a
+second writes a frame every 57 ms, inside every battery read's 70 ms settle.
+On the Windows desk of #126 (Basilisk Ultimate on its dongle, Mouse Dock
+Chroma), with hotaru's service running, 120 polls a second apart:
+
+| | Basilisk Ultimate | Mouse Dock |
+|---|---|---|
+| v0.7.0 | 0 read, 112 errors, 8 silent | 0 read, 114 errors, 6 silent |
+| v0.7.0 + 3 tries on a stolen reply | 0 read, 120 silent | 120 silent |
+| spec 049, hotaru on v0.7.0 (no lock), 30 polls | 0 read, 28 `ErrContended` | 0 read, 27 `ErrContended` |
+
+**The "read" column is not evidence.** Later the same day the Basilisk
+answered status `04` (no response) on every request even with hotaru stopped:
+the mouse was asleep, nobody having used it, and lighting frames do not keep
+it awake. When it fell asleep is not known, so a row's "0 read" may be the
+sleep and not the contention. The Mouse Dock is a charger and never reads.
+What the runs do show is the contention itself: the errors and the
+`ErrContended` results are replies to hotaru's `0f/02` and `0f/03`, which a
+sleeping mouse does not send. With hotaru's service on spec 049, a probe
+holding the lock got its own `07/80` echoed on 60 of 60 requests and no other
+program's reply.
+
+How often a battery read gets through with both sides on the lock, and with
+the mouse awake, is not yet measured (spec 049 AC9).
+
 ## Not measured
 
 - A second consumer calling a panel method while hotaru holds the claim. The

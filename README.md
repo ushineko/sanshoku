@@ -148,6 +148,7 @@ Every lit device since has followed it.
 | [`cmd/sanshoku-apidoc`](https://pkg.go.dev/github.com/ushineko/sanshoku/cmd/sanshoku-apidoc) | Writes [docs/api.md](docs/api.md), the signature index of the public packages. |
 | [`internal/apidoc`](https://pkg.go.dev/github.com/ushineko/sanshoku/internal/apidoc) | The generator behind `sanshoku-apidoc` and `api_test.go`; not importable outside the module. |
 | [`internal/hiddev`](https://pkg.go.dev/github.com/ushineko/sanshoku/internal/hiddev) | A kernel HID device as sysfs describes it: uevent fields, HID ID, and the key that says which physical device it is; shared by `hidraw` and `powersupply`. |
+| [`internal/namedmutex`](https://pkg.go.dev/github.com/ushineko/sanshoku/internal/namedmutex) | The named global mutexes programs take turns by on Windows: the SMBus, Super I/O and Razer ones. Shared by `pawnio` and `razer`; not importable outside the module. |
 | [`internal/q565`](https://pkg.go.dev/github.com/ushineko/sanshoku/internal/q565) | The Q565 image encoder (QOI for RGB565, seritools' format) behind the Kraken Elite's motion frames, and a decoder for its tests; not importable outside the module. |
 
 ## What it does not do
@@ -316,6 +317,26 @@ MIT. See [LICENSE](LICENSE). The protocols were learned from other people's
 open-source work first; [docs/credits.md](docs/credits.md) says whose.
 
 ## Changelog
+
+### Unreleased
+
+- **Fix:** a Razer battery reading no longer drops out while another program
+  draws lighting to the same device. A Razer device keeps one reply, and
+  hotaru's frames at 17.5 a second took every battery read's (spec 049, #126).
+  - The battery and lighting drivers hold the lock Razer programs share
+    around each request and its reply. On Windows that is OpenRGB's
+    `Global\RazerLinkReadWriteGuardMutex`, created so that a service and a
+    signed-in user can both wait on it. On Linux it is an `flock` on the
+    node.
+  - A frame whose lock is held for 25 ms is skipped with `hidraw.ErrSilent`.
+    A battery read waits 250 ms, then is silent.
+- **Changed:** a Razer reply counts as the driver's only when its transaction
+  ID, class, command and size match the request. Anything else is asked again.
+  A device whose every reply is another program's now returns an error
+  wrapping the new `razer.ErrContended`; before, it was a "not a battery
+  getter" or "refused" error (spec 049).
+- **Added:** `hidraw.Handle.Lock` and `hidraw.ErrLocked` on Linux: an
+  exclusive advisory lock on a node, with a bounded wait (spec 049).
 
 ### 0.7.0 (2026-11-30)
 
