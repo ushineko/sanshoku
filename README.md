@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/ushineko/sanshoku.svg)](https://pkg.go.dev/github.com/ushineko/sanshoku)
 
-**Version**: 0.7.0
+**Version**: 0.8.0
 
 Device drivers for Linux, and for HID devices on Windows, in Go, without cgo:
 peripheral batteries over HID++ and vendor report protocols, AirPods over
@@ -318,7 +318,7 @@ open-source work first; [docs/credits.md](docs/credits.md) says whose.
 
 ## Changelog
 
-### Unreleased
+### 0.8.0 (2026-12-19)
 
 - **Fix:** a Razer battery reading no longer drops out while another program
   draws lighting to the same device. A Razer device keeps one reply, and
