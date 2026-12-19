@@ -188,6 +188,12 @@ spec extends it to Razer.
       every poll, holding the lock five times a second. That is the likely
       cause of the frame rate's drop, not yet shown. The run has to be
       repeated with the mouse in use.
+      2026-12-19: test builds of hayami and hotaru against this branch were
+      installed on both desks. The doctor read the Basilisk on 10 of 10 runs
+      on Windows and the Mouse Dock Pro on 20 of 20 on Linux, with hotaru
+      streaming; before, both showed the stolen-reply error. That is not the
+      bench: the frame rate was not measured. The operator decided to release
+      without the bench and test the release on the desks.
 - [ ] AC10 Integration, Windows, with OpenRGB running and drawing to the same
       Basilisk: the battery reads on at least 95 % of 120 polls.
       Pending: OpenRGB is not installed on the test desk, and the decision
@@ -273,7 +279,8 @@ on the machine already share: OpenRGB's named mutex on Windows, and an
 transaction, class, command and size match, and a device whose replies
 are always taken returns `ErrContended`. On the desk the lock held across
 the service and user accounts (60 of 60 replies were the probe's own).
-Whether battery reads succeed alongside a lighting stream (AC9) is still
-unmeasured, because the mouse was asleep for the bench. Reviewers should
+Test builds on both desks read the battery beside hotaru's stream (10 of 10
+and 20 of 20), but the AC9 bench, with its frame rate, was not run; the
+release goes out without it, by the operator's decision. Reviewers should
 start with `razer/driver.go` (`exchange`, `try`, `ours`) and
 `internal/namedmutex`.
