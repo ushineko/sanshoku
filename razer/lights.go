@@ -180,7 +180,7 @@ func paired(ctx context.Context, n hidraw.Node, own litDevice) []uint16 {
 	}
 	var found []uint16
 	if h, err := openLights(n.Path); err == nil {
-		r := &lightDevice{fd: h, transaction: own.transaction}
+		r := &lightDevice{fd: h, transaction: own.transaction, guard: newGuard(h)}
 		if reply, err := r.query(ctx, classGeneral, commandPaired, argsMax); err == nil {
 			body := reply[1:]
 			slots := int(body[argsAt])
@@ -221,6 +221,8 @@ type lightDevice struct {
 
 	mu sync.Mutex
 	fd lightNode
+	// guard is the lock Razer programs take turns by (spec 049); nil is none.
+	guard guard
 	// held is the frame, row by row; sent whether the device has it.
 	held []colour
 	sent bool
@@ -231,7 +233,7 @@ type colour struct{ r, g, b uint8 }
 func newLightDevice(id sanshoku.Identity, fd lightNode, dev litDevice, relayed bool) *lightDevice {
 	return &lightDevice{
 		id: id, dev: dev, transaction: dev.transaction, relayed: relayed,
-		fd: fd, held: make([]colour, dev.rows*dev.cols),
+		fd: fd, guard: newGuard(fd), held: make([]colour, dev.rows*dev.cols),
 	}
 }
 
@@ -422,12 +424,25 @@ func report(transaction, class, command byte, args []byte) ([]byte, error) {
 send writes one report. Behind a receiver the device answers busy while the
 receiver relays it and drops a report sent meanwhile, so the answer is polled
 for, as OpenRGB does. The caller holds mu.
+
+The lock Razer programs share is held from the report to its answer (spec
+049). A lock held by another program for frameWait skips the report with
+hidraw.ErrSilent, which a consumer drawing frames carries on through: the next
+frame sends every row again.
 */
 func (d *lightDevice) send(ctx context.Context, class, command byte, args []byte) error {
 	r, err := report(d.transaction, class, command, args)
 	if err != nil {
 		return err
 	}
+	release, err := hold(ctx, d.guard, frameWait)
+	if errors.Is(err, errLockBusy) {
+		return fmt.Errorf("%#02x/%#02x: %w: %w", class, command, hidraw.ErrSilent, err)
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := d.fd.SetFeature(ctx, r); err != nil {
 		return err //nolint:wrapcheck // the handle names the node
 	}
@@ -458,14 +473,24 @@ func answered(reply []byte, transaction, class, command byte) bool {
 /*
 query sends a getter and reads its final answer, polling as OpenRGB does, and
 returns it with its leading report number. Only a success is an answer.
+The shared lock is held from the getter to its answer; a lock held by another
+program for commandWait is silence (spec 049).
 */
 func (d *lightDevice) query(ctx context.Context, class, command byte, size int) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, askWait)
-	defer cancel()
 	r, err := report(d.transaction, class, command, make([]byte, size))
 	if err != nil {
 		return nil, err
 	}
+	release, err := hold(ctx, d.guard, commandWait)
+	if errors.Is(err, errLockBusy) {
+		return nil, fmt.Errorf("%#02x/%#02x: %w: %w", class, command, err, errSilent)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, askWait)
+	defer cancel()
 	if err := d.fd.SetFeature(ctx, r); err != nil {
 		return nil, err //nolint:wrapcheck // the handle names the node
 	}

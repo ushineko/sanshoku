@@ -9,9 +9,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/ushineko/sanshoku/internal/namedmutex"
 )
 
 /*
@@ -152,53 +155,11 @@ and is called from the goroutine that took it: the goroutine is held to its
 thread until then.
 */
 func Lock(name string) (func(), error) {
-	n, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // a constant name
+	release, err := namedmutex.Lock(name, lockWait, false)
+	if errors.Is(err, namedmutex.ErrTimeout) {
+		return nil, fmt.Errorf("the %s mutex: %w", name, ErrBusy)
 	}
-	/*
-		Opened, asking only to wait on it, before it is created: the mutex
-		usually exists already, made by a service running as SYSTEM
-		(OpenRGB's, LibreHardwareMonitor's), and its security refuses the
-		full access CreateMutex asks for, even to an administrator (spec
-		044's bench run). Waiting and releasing need no more.
-	*/
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, n)
-	if err != nil {
-		h, err = windows.CreateMutex(nil, false, n)
-		if err != nil && h == 0 {
-			return nil, fmt.Errorf("the %s mutex: %w", name, err)
-		}
-	}
-	/*
-		A mutex is owned by the thread that waited on it, and only that
-		thread can release it: a goroutine that moved to another thread
-		before releasing it would fail to, and the first thread would hold
-		the bus until it ended, every other program and goroutine timing out
-		(#120's live run). So the goroutine stays on its thread from the wait
-		to the release, which the caller makes from the same goroutine.
-	*/
-	runtime.LockOSThread()
-	ev, err := windows.WaitForSingleObject(h, lockWait)
-	fail := func(e error) (func(), error) {
-		runtime.UnlockOSThread()
-		_ = windows.CloseHandle(h)
-		return nil, e
-	}
-	if err == nil && ev == uint32(windows.WAIT_TIMEOUT) {
-		return fail(fmt.Errorf("the %s mutex: %w", name, ErrBusy))
-	}
-	if err != nil {
-		return fail(fmt.Errorf("waiting for the %s mutex: %w", name, err))
-	}
-	if ev != windows.WAIT_OBJECT_0 && ev != windows.WAIT_ABANDONED {
-		return fail(fmt.Errorf("waiting for the %s mutex: wait result %#x", name, ev))
-	}
-	return func() {
-		_ = windows.ReleaseMutex(h)
-		runtime.UnlockOSThread()
-		_ = windows.CloseHandle(h)
-	}, nil
+	return release, err //nolint:wrapcheck // namedmutex names the mutex
 }
 
 /*
@@ -206,7 +167,7 @@ lockWait bounds the wait for a bus mutex. Another program holds one for a
 transaction, milliseconds; one held longer is a program that does not let go,
 which is reported rather than waited on for ever (spec 044's bench run).
 */
-const lockWait = 2000 // milliseconds
+const lockWait = 2 * time.Second
 
 // errAt names the function a failure was in.
 func errAt(function string, err error) error {

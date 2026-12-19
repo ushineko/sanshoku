@@ -149,7 +149,7 @@ func (d Driver) Find(context.Context) ([]sanshoku.Candidate, error) {
 				if err != nil {
 					return nil, err
 				}
-				return &device{id: id, settle: settle, timeout: timeout, fd: h, handle: h}, nil
+				return &device{id: id, settle: settle, timeout: timeout, fd: h, handle: h, guard: newGuard(h)}, nil
 			},
 		})
 	}
@@ -196,6 +196,9 @@ type device struct {
 	fd featureDevice
 	// handle is the open node, which Close closes. Nil under a test.
 	handle *hidraw.Handle
+	// guard is the lock Razer programs take turns by (spec 049). Nil is
+	// none, as under a test that is not about it.
+	guard guard
 
 	// spoken is the transaction ID the device answered on, once known, so the
 	// search for one costs the first poll and not every poll.
@@ -304,43 +307,113 @@ func (d *device) address(ctx context.Context) (byte, int, error) {
 }
 
 /*
-exchange sends one getter and decodes its reply.
+ErrContended is a device whose every reply, on every try of one question, was
+to another program's request (spec 049 R6).
 
-The reply comes back in the same shape as the request, with the status byte
-filled in and the arguments replaced. Set, settle, get, each bounded by the
-driver's timeout under the caller's context. The ioctls themselves cannot be
-interrupted (hidraw.Handle.SetFeature); the context is checked around them and
-the settle wait gives way to it. Running out of the driver's own timeout is
-silence; the caller's context ending is the caller's error.
+A Razer device keeps one reply, and a program that does not take the lock
+Razer programs share -- Razer's own software, for one -- can write between
+this driver's request and its read. Busy and timeout stay silence; this is
+not, so a consumer can say why a device it knows is there has no reading. The
+error names the class and command the reply was to.
+*/
+var ErrContended = errors.New("another program is talking to the Razer device")
+
+/*
+stolenTries is how many times one question is asked when its reply is another
+program's. Programs that take the lock never collide; this is for those that
+do not, which write now and then rather than all the time (spec 049 R5).
+*/
+const stolenTries = 3
+
+/*
+exchange sends one getter and decodes its reply, asking again when the reply is
+another program's.
+
+A reply is this driver's only when its transaction ID, class, command and
+argument size are the request's. Anything else was left by a program that
+wrote between the request and the read; it says nothing about this device's
+battery, including when its status is `fail`, and the question is asked again.
+When every try is taken it is ErrContended. A foreign reply that matches all
+four is the same question asked by someone else, and its answer is as good.
 */
 func (d *device) exchange(ctx context.Context, transaction, command byte) (int, bool, error) {
-	ectx, cancel := context.WithTimeout(ctx, d.timeout)
-	defer cancel()
-
-	level, charging, err := d.ask(ectx, transaction, command)
-	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-		return 0, false, fmt.Errorf("%#02x/%#02x on %s: %w", classPower, command, d.id.Path, errSilent)
+	var reply []byte
+	for range stolenTries {
+		var err error
+		if reply, err = d.try(ctx, transaction, command); err != nil {
+			return 0, false, err
+		}
+		if ours(reply, transaction, command) {
+			return Decode(reply)
+		}
 	}
-	return level, charging, err
+	body := reply[1:]
+	// Named by the product, not the node's path: a consumer shows this one,
+	// and a Windows path is long and says nothing a person needs.
+	return 0, false, fmt.Errorf("%#02x/%#02x on the %s, answered as %#02x/%#02x %d times: %w",
+		classPower, command, d.id.Name, body[6], body[7], stolenTries, ErrContended)
 }
 
-func (d *device) ask(ctx context.Context, transaction, command byte) (int, bool, error) {
+/*
+try is one request and its reply under the lock, which is held from the set to
+the get and no longer (spec 049 R1, R2).
+
+The lock's wait is its own, before the exchange's: a lock held for the whole
+of it is silence, as busy is. The exchange is then set, settle, get, bounded
+by the driver's timeout under the caller's context. The ioctls themselves
+cannot be interrupted (hidraw.Handle.SetFeature); the context is checked
+around them and the settle wait gives way to it. Running out of the driver's
+own timeout is silence; the caller's context ending is the caller's error.
+*/
+func (d *device) try(ctx context.Context, transaction, command byte) ([]byte, error) {
+	release, err := hold(ctx, d.guard, commandWait)
+	if errors.Is(err, errLockBusy) {
+		return nil, fmt.Errorf("%#02x/%#02x on %s: %w: %w", classPower, command, d.id.Path, err, errSilent)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	ectx, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
+	reply, err := d.once(ectx, transaction, command)
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("%#02x/%#02x on %s: %w", classPower, command, d.id.Path, errSilent)
+	}
+	return reply, err
+}
+
+// once is one set, settle and get, returning the raw reply.
+func (d *device) once(ctx context.Context, transaction, command byte) ([]byte, error) {
 	req := request(transaction, classPower, command)
 	if err := d.fd.SetFeature(ctx, req); err != nil {
-		return 0, false, fmt.Errorf("asking a Razer device for %#02x/%#02x: %w", classPower, command, err)
+		return nil, fmt.Errorf("asking a Razer device for %#02x/%#02x: %w", classPower, command, err)
 	}
 
 	timer := time.NewTimer(d.settle)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return 0, false, fmt.Errorf("waiting on a Razer device: %w", ctx.Err())
+		return nil, fmt.Errorf("waiting on a Razer device: %w", ctx.Err())
 	case <-timer.C:
 	}
 
 	reply := make([]byte, len(req))
 	if err := d.fd.GetFeature(ctx, reply); err != nil {
-		return 0, false, fmt.Errorf("reading a Razer device's answer: %w", err)
+		return nil, fmt.Errorf("reading a Razer device's answer: %w", err)
 	}
-	return Decode(reply)
+	return reply, nil
+}
+
+// ours says whether a reply, with its leading report number, echoes the
+// request: its transaction ID, the power class, the command and the argument
+// size. A reply of the wrong length is not judged here; Decode says what is
+// wrong with it.
+func ours(reply []byte, transaction, command byte) bool {
+	if len(reply) != reportSize+1 {
+		return true
+	}
+	body := reply[1:]
+	return body[1] == transaction && body[5] == argsSize && body[6] == classPower && body[7] == command
 }
