@@ -153,6 +153,69 @@ func TestFindProbesOnlyTheMemoryBusAndOnlyOnce(t *testing.T) {
 	assert.Empty(t, *opened, "probed the bus again")
 }
 
+/*
+refusing makes the bus refuse this user while *refused is true, as i2c-dev
+does before a seat's ACL reaches the node: the open fails with EACCES,
+wrapped as i2c.Open wraps it. It counts the refusals.
+*/
+func refusing(t *testing.T, refused *bool) *int {
+	t.Helper()
+	var count int
+	open := openBus
+	openBus = func(path string, addr uint8) (i2c.Bus, error) {
+		if *refused {
+			count++
+			return nil, fmt.Errorf("opening %s: %w", path, &os.PathError{Op: "open", Path: path, Err: syscall.EACCES})
+		}
+		return open(path, addr)
+	}
+	return &count
+}
+
+// A bus this user may not open yet is reported as unavailable, not absent,
+// and is not remembered: once the ACL arrives, the next Find finds the
+// modules (#128, a service started before the seat's session).
+func TestARefusedBusIsProbedAgain(t *testing.T) {
+	opened := withModules(t, dominators(), map[uint8]bool{0x50: true}, raptor)
+	refused := true
+	refusals := refusing(t, &refused)
+
+	found, err := Driver{}.Find(context.Background())
+	require.ErrorIs(t, err, sanshoku.ErrUnavailable)
+	assert.NotErrorIs(t, err, sanshoku.ErrAbsent)
+	assert.True(t, sanshoku.IsPermission(err), "the refusal is kept in the chain")
+	assert.Empty(t, found)
+	assert.Equal(t, 1, *refusals, "probing stops at the first refusal")
+	assert.Empty(t, *opened)
+
+	refused = false
+	found, err = Driver{}.Find(context.Background())
+	require.NoError(t, err)
+	assert.Len(t, found, 4, "the bus was probed again once it could be opened")
+
+	*opened = nil
+	_, err = Driver{}.Find(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, *opened, "a probe that opened the bus is kept")
+}
+
+// One memory bus refusing does not hide the modules on another.
+func TestARefusedBusDoesNotHideAnother(t *testing.T) {
+	other := i2c.Adapter{Path: "/dev/i2c-test22", Name: "SMBus PIIX4 adapter", Vendor: 0x1022, Device: 0x790B}
+	withModules(t, dominators(), nil, raptor, other)
+	open := openBus
+	openBus = func(path string, addr uint8) (i2c.Bus, error) {
+		if path == raptor.Path {
+			return nil, fmt.Errorf("opening %s: %w", path, syscall.EACCES)
+		}
+		return open(path, addr)
+	}
+	found, err := Driver{}.Find(context.Background())
+	require.ErrorIs(t, err, sanshoku.ErrUnavailable)
+	require.Len(t, found, 4)
+	assert.Equal(t, other.Path, found[0].Path)
+}
+
 // Something else at an address, answering other values, is not a module;
 // probing writes nothing.
 func TestSomethingElseIsNotAModule(t *testing.T) {
