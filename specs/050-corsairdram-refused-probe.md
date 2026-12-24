@@ -2,7 +2,7 @@
 
 **Issue**: #128
 
-## Status: INCOMPLETE
+## Status: COMPLETE
 
 ## Executive Summary
 
@@ -61,7 +61,7 @@ always followed a restart inside a signed-in session.
   still no module, and a bus is still probed once
   (`TestFindProbesOnlyTheMemoryBusAndOnlyOnce`).
 - [x] `make test` and `make lint` pass.
-- [ ] Live: on the Linux test machine with the Dominators, a hotaru build on
+- [x] Live: on the Linux test machine with the Dominators, a hotaru build on
   this branch, started before sign-in (a reboot with lingering on), draws on
   all four modules once the session starts, with no restart.
 
@@ -85,4 +85,26 @@ pass with this change.
 `make test`, `make lint` (golangci-lint v2.12.2, 0 issues), `GOOS=windows go vet
 ./corsairdram/ ./i2c/` and `make vuln` (no vulnerabilities) pass.
 
-Live: pending.
+Live, 2026-12-24, on the Linux test machine (four Dominator Platinum RGB
+DDR5 modules, Raptor Lake SMBus 8086:7a23, lingering on). hotaru 2.4.1 on
+this branch through a `go.work`, as `2.4.1-dram128-dev`, run by the user
+service through a drop-in. A reboot, no restart afterwards:
+
+```
+10:59:10.702 systemd-logind: New session '1' of user ... class 'manager'
+10:59:10.811 systemd: Started hotaru lighting service.
+10:59:10.866 hotaru-dram128: hotaru 2.4.1-dram128-dev listening on .../hotaru.sock
+10:59:10.871 hotaru-dram128: no device to draw on yet: unavailable: Razer Mouse Dock Pro
+             at /dev/hidraw1 may not be opened by this user; ... permission denied
+10:59:19.246 systemd-logind: New session '3' of user ... class 'user' and type 'wayland'
+10:59:34.291 hotaru-dram128: drawing on Corsair Dominator Platinum RGB DDR5 (0x1B) at /dev/i2c-21
+10:59:34.292 hotaru-dram128: drawing on Corsair Dominator Platinum RGB DDR5 (0x18) at /dev/i2c-21
+10:59:34.292 hotaru-dram128: drawing on Corsair Dominator Platinum RGB DDR5 (0x1A) at /dev/i2c-21
+10:59:34.292 hotaru-dram128: drawing on Corsair Dominator Platinum RGB DDR5 (0x19) at /dev/i2c-21
+```
+
+The service started 8.4 s before the session, as on the boot that lost the
+memory with v0.8.0. All four modules drew Candle at 17.9 fps. The Razer
+dock's line shows the seat ACL had not yet reached the nodes; the memory
+bus's own refusal is not logged, since hotaru reports a scan error only when
+it finds nothing.
