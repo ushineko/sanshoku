@@ -178,7 +178,7 @@ var (
 probed is what probing found, per adapter, for the life of the process.
 Memory modules do not come and go while a machine runs, and a consumer that
 looks for devices every few seconds should not read the memory bus each
-time.
+time. A probe the bus refused is not kept (#128).
 */
 var probed = struct {
 	sync.Mutex
@@ -198,75 +198,97 @@ It is the one driver that reads to find: a module has no ID to match without
 asking it. Each address is opened alone, which the kernel refuses for an
 address one of its drivers owns (a DDR5 module's SPD hub), and asked its two
 identification registers; only reads. Each adapter is probed once per
-process. ErrAbsent when there is none.
+process, once it can be opened. ErrAbsent when there is none, and
+ErrUnavailable when a memory bus may not be opened by this user: a service
+that starts before a seat's ACL reaches the bus looks again later (#128).
 */
 func (Driver) Find(context.Context) ([]sanshoku.Candidate, error) {
 	adapters, err := listAdapters()
 	if err != nil {
 		return nil, err //nolint:wrapcheck // i2c names the directory
 	}
-	var out []sanshoku.Candidate
+	var (
+		out    []sanshoku.Candidate
+		denied error
+	)
 	for _, a := range adapters {
 		if _, ok := memoryBuses[pciID{a.Vendor, a.Device}]; !ok {
 			continue
 		}
-		for _, m := range probe(a.Path) {
+		found, err := probe(a.Path)
+		if err != nil {
+			denied = errors.Join(denied, fmt.Errorf("%w: the memory bus may not be opened by this user: %w", sanshoku.ErrUnavailable, err))
+			continue
+		}
+		for _, m := range found {
 			out = append(out, candidate(a, m))
 		}
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && denied == nil {
 		return nil, sanshoku.ErrAbsent
 	}
-	return out, nil
+	return out, denied
 }
 
-// probe is the modules on an adapter, probing the adapter the first time it
-// is asked.
-func probe(path string) []sighting {
+/*
+probe is the modules on an adapter, probing the adapter the first time it
+is asked. A bus that refuses this user is not kept: every address would be
+refused the same way, so probing stops, and the next call probes again.
+*/
+func probe(path string) ([]sighting, error) {
 	probed.Lock()
 	defer probed.Unlock()
 	if found, ok := probed.found[path]; ok {
-		return found
+		return found, nil
 	}
 	var found []sighting
 	for i, addr := range addresses {
 		if i > 0 {
 			time.Sleep(probePause)
 		}
-		if f, ok := identify(path, addr); ok {
+		f, ok, err := identify(path, addr)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			found = append(found, sighting{addr, f})
 		}
 	}
 	probed.found[path] = found
-	return found
+	return found, nil
 }
 
 /*
 identify is whether a Corsair module answers at an address, and which family:
 the newer modules by their two identification registers, the original
 Vengeance RGB by sixteen registers that all read BA (OpenRGB's detectors).
-Only reads.
+Only reads. The error is a bus this user may not open; an address that
+cannot be opened for another reason, such as one a kernel driver owns, is
+no module.
 */
-func identify(path string, addr uint8) (family, bool) {
+func identify(path string, addr uint8) (family, bool, error) {
 	bus, err := openBus(path, addr)
 	if err != nil {
-		return 0, false
+		if sanshoku.IsPermission(err) {
+			return 0, false, err //nolint:wrapcheck // i2c names the node
+		}
+		return 0, false, nil
 	}
 	defer func() { _ = bus.Close() }()
 	v1, err1 := bus.ReadByteData(regIdentify1)
 	v2, err2 := bus.ReadByteData(regIdentify2)
 	if err1 == nil && err2 == nil && (v1 == 0x1A || v1 == 0x1B || v1 == 0x1C) && (v2 == 0x01 || v2 == 0x03 || v2 == 0x04) {
-		return familyDRAM, true
+		return familyDRAM, true, nil
 	}
 	if err1 != nil && err2 != nil {
-		return 0, false // nothing answers here
+		return 0, false, nil // nothing answers here
 	}
 	for r := byte(regVengeanceID); r < regVengeanceID+16; r++ {
 		if v, err := bus.ReadByteData(r); err != nil || v != vengeanceID {
-			return 0, false
+			return 0, false, nil
 		}
 	}
-	return familyVengeance, true
+	return familyVengeance, true, nil
 }
 
 func candidate(a i2c.Adapter, m sighting) sanshoku.Candidate {

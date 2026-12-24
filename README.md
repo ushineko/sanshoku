@@ -318,6 +318,14 @@ open-source work first; [docs/credits.md](docs/credits.md) says whose.
 
 ## Changelog
 
+### Unreleased
+
+- **Fix:** Corsair memory is found when a service starts before the user's
+  seat session (spec 050, #128). `corsairdram` kept a probe whose every open
+  was refused, so it never read the bus again. A bus this user may not open
+  is no longer kept, and `Find` reports it as `ErrUnavailable` rather than
+  `ErrAbsent`. A probe that opened the bus is still kept for the process.
+
 ### 0.8.0 (2026-12-19)
 
 - **Fix:** a Razer battery reading no longer drops out while another program
