@@ -49,3 +49,17 @@ func TestPredicatesPreferTheDescriptor(t *testing.T) {
 	assert.True(t, HasReportID(0xFF00, 0x10)(n))
 	assert.False(t, UsagePage(0x07)(n), "the Reports were read although there is a descriptor")
 }
+
+// HasFeature reads the descriptor's main items where there is one, and the
+// Reports where there is not. An input-only node declares no feature report.
+func TestHasFeature(t *testing.T) {
+	feature := []byte{0x06, 0x00, 0xFF, 0x09, 0x02, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x5A, 0xB1, 0x01, 0xC0}
+	inputOnly := []byte{0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x01, 0x75, 0x08, 0x95, 0x0F, 0x81, 0x00, 0xC0}
+	assert.True(t, HasFeature(Node{Descriptor: feature}))
+	assert.False(t, HasFeature(Node{Descriptor: inputOnly}))
+	assert.False(t, HasFeature(Node{Descriptor: []byte{0x06, 0x00, 0xFF, 0x09}}), "a truncated item ends the walk")
+
+	assert.True(t, HasFeature(Node{Reports: []Report{{Kind: ReportFeature, Page: 0x01, Len: 91}}}))
+	assert.False(t, HasFeature(Node{Reports: []Report{{Kind: ReportInput, Page: 0xFF00, Len: 9}}}))
+	assert.False(t, HasFeature(Node{}))
+}

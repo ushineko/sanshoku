@@ -80,6 +80,37 @@ func UsagePage(want uint16) func(Node) bool {
 }
 
 /*
+HasFeature is a predicate for Nodes: the node declares a feature report.
+
+A device that is asked with feature requests answers them only on a node that
+declares one. A Razer Mouse Dock Pro's keyboard interface declares the vendor
+page too, for input reports, and a feature request sent there resets the
+dock (#129).
+
+As with UsagePage, the descriptor is walked where there is one, and a node
+without one is read from its Reports.
+*/
+func HasFeature(n Node) bool {
+	if len(n.Descriptor) == 0 {
+		for _, r := range n.Reports {
+			if r.Kind == ReportFeature {
+				return true
+			}
+		}
+		return false
+	}
+	found := false
+	Walk(n.Descriptor, func(it Item) bool {
+		if it.Type == typeMain && it.Tag == tagFeature {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+/*
 HasReportID is a predicate for Nodes: the node declares report id while the
 current usage page is page or above.
 

@@ -113,7 +113,8 @@ func (Driver) Name() string { return driverName }
 
 /*
 Find returns one candidate per Razer hidraw node whose descriptor declares
-usage page 0xFF00 or 0xFF01. ErrAbsent when there is none.
+usage page 0xFF00 or 0xFF01 and a feature report. ErrAbsent when there is
+none.
 
 A Razer dock presents several interfaces and only the control one answers a
 feature report; the others are the relayed mouse and keyboard. They are told
@@ -156,9 +157,15 @@ func (d Driver) Find(context.Context) ([]sanshoku.Candidate, error) {
 	return out, nil
 }
 
-// speaksRazer is the node predicate: the control interface's vendor page.
+/*
+speaksRazer is the node predicate: the control interface's vendor page, and
+the feature report the control interface is asked through. The page alone is
+not enough: the Mouse Dock Pro's keyboard interface declares 0xFF00 for input
+reports, has no feature report, and a feature request sent to it resets the
+dock (#129).
+*/
 func speaksRazer(n hidraw.Node) bool {
-	return hidraw.UsagePage(controlPage)(n) || hidraw.UsagePage(controlPageAlt)(n)
+	return (hidraw.UsagePage(controlPage)(n) || hidraw.UsagePage(controlPageAlt)(n)) && hidraw.HasFeature(n)
 }
 
 // identity is what a node is called and where it is.

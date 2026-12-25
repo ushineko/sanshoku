@@ -798,6 +798,7 @@ ReportKind is which way a report travels.
 ### Functions
 
 - `func Exchange(ctx context.Context, dev ReportDevice, req []byte, matches func(reply []byte) bool, size int) ([]byte, error)`: Exchange writes req and returns the first report, read into a buffer of size bytes, for which matches is true, skipping every other report until the context's deadline.
+- `func HasFeature(n Node) bool`: HasFeature is a predicate for Nodes: the node declares a feature report.
 - `func HasReportID(page uint16, id byte) func(Node) bool`: HasReportID is a predicate for Nodes: the node declares report id while the current usage page is page or above.
 - `func PairedChild(phys string) bool`: PairedChild reports whether a node is one device behind a receiver rather than the receiver itself.
 - `func PairedIndex(phys string) (index byte, ok bool)`: PairedIndex returns the device index a paired child's HID_PHYS ends in, the N of `:N`, and whether there is one.
@@ -1493,7 +1494,7 @@ type Driver struct {
 Driver reads Razer batteries through feature reports.
 
 - `func (Driver) Describe() sanshoku.Description`: Describe is what the driver reads: Razer docks, dongles and mice, on Linux and Windows.
-- `func (d Driver) Find(context.Context) ([]sanshoku.Candidate, error)`: Find returns one candidate per Razer hidraw node whose descriptor declares usage page 0xFF00 or 0xFF01.
+- `func (d Driver) Find(context.Context) ([]sanshoku.Candidate, error)`: Find returns one candidate per Razer hidraw node whose descriptor declares usage page 0xFF00 or 0xFF01 and a feature report.
 - `func (Driver) Name() string`: Name is "razer".
 
 #### type Lights

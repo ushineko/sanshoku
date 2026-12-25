@@ -11,6 +11,12 @@ const (
 	TagReportID = 0x8
 )
 
+// The main item type, and the main item that declares a feature report.
+const (
+	typeMain   = 0
+	tagFeature = 0xB
+)
+
 // Item is one short item of a report descriptor: its type (main 0, global 1,
 // local 2), its tag, and its data read little-endian.
 type Item struct {
