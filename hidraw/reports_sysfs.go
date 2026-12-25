@@ -5,13 +5,11 @@ package hidraw
 // The items reportsOf reads beyond the two the predicates need, from the HID
 // 1.11 specification, section 6.2.2.
 const (
-	typeMain  = 0
 	typeLocal = 2
 
 	tagInput      = 0x8
 	tagOutput     = 0x9
 	tagCollection = 0xA
-	tagFeature    = 0xB
 
 	tagReportSize  = 0x7
 	tagReportCount = 0x9

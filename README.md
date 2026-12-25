@@ -325,6 +325,11 @@ open-source work first; [docs/credits.md](docs/credits.md) says whose.
   was refused, so it never read the bus again. A bus this user may not open
   is no longer kept, and `Find` reports it as `ErrUnavailable` rather than
   `ErrAbsent`. A probe that opened the bus is still kept for the process.
+- **Fix:** a Razer Mouse Dock Pro no longer resets while its battery is read
+  (spec 051, #129). Its keyboard interface declares the vendor page for an
+  input report, and a feature request sent there dropped the dock off the
+  bus. The Razer drivers now ask only a node that declares a feature report
+  too (`hidraw.HasFeature`).
 
 ### 0.8.0 (2026-12-19)
 
